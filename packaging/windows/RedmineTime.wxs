@@ -1,0 +1,33 @@
+<!-- Built by scripts/package-windows.ps1 with WiX 6, which passes Version (numbers only) and Exe. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- The UpgradeCode must never change: it is how a newer MSI finds and replaces the installed version. -->
+  <Package Name="RedmineTime" Manufacturer="RedmineTime" Version="$(var.Version)"
+           UpgradeCode="5C3E9A71-2F4B-4D8E-9B16-7A0D3C52E4F8" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of RedmineTime is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="AppIcon.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\assets\app-icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="RedmineTime">
+        <Component Id="App">
+          <File Id="AppExe" Source="$(var.Exe)" Name="RedmineTime.exe" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="AppShortcut" Name="RedmineTime" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+        <!-- A shortcut needs a registry key path: Windows Installer cannot track a file in the Start menu. -->
+        <RegistryValue Root="HKCU" Key="Software\RedmineTime" Name="StartMenuShortcut" Type="integer" Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

@@ -79,7 +79,17 @@
    **System Settings › Privacy & Security › Open Anyway**. In a terminal,
    `xattr -dr com.apple.quarantine /Applications/RedmineTime.app` does the same.
 
-Windows and Linux builds are not produced yet.
+On Windows (x64), from the same release:
+
+- `RedmineTime-<version>.msi` installs the app in `Program Files` with a Start menu shortcut, and needs administrator
+  rights.
+- `RedmineTime-<version>-windows-portable.zip` holds `RedmineTime.exe`, which runs without installing. Settings still go
+  to the registry and the Lucca session to the Windows Credential Manager.
+
+Neither is signed, so SmartScreen asks to confirm the first launch: **More info › Run anyway**. The Lucca sign-in
+window needs the WebView2 runtime, which Windows 11 includes.
+
+Linux builds are not produced yet.
 
 ## Setup
 

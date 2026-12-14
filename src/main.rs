@@ -1,3 +1,6 @@
+// Without it, Windows opens a console window next to the app.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use redmine_time::config::{ConfigStore, prefs};
 use redmine_time::lucca::{login::HELPER_FLAG, login_window};
 

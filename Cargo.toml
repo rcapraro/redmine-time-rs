@@ -26,6 +26,10 @@ unicode-normalization = "0.1"
 ureq = "3.6"
 wry = "0.58"
 
+[build-dependencies]
+# Embeds the Windows icon in the exe.
+embed-resource = "3"
+
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
 gpui-kit = { version = "0.13.0", features = ["test-support"] }

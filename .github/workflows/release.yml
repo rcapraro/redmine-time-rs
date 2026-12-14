@@ -2,7 +2,8 @@ name: Release
 
 # A tag vX.Y.Z, as cog bump creates it, publishes RedmineTime X.Y.Z with notes computed by cocogitto from the commits
 # since the previous tag; a tag with a suffix (v1.2.0-beta) publishes a pre-release, which the in-app update check does
-# not offer. Run by hand, the workflow only builds the DMG and the notes of the unreleased commits, kept as artifacts.
+# not offer. Run by hand, the workflow only builds the DMG, the MSI, the portable Windows zip and the notes of the
+# unreleased commits, kept as artifacts.
 on:
   push:
     tags: ["v*"]
@@ -66,8 +67,26 @@ jobs:
           path: target/dist/*.dmg
           if-no-files-found: error
 
+  package-windows:
+    needs: notes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # WiX 7 needs the OSMF EULA accepted; 6 does not.
+      - run: dotnet tool install --global wix --version 6.0.2
+      - run: ./scripts/package-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: redmine-time-windows
+          path: |
+            target/dist/*.msi
+            target/dist/*.zip
+          if-no-files-found: error
+
   release:
-    needs: package
+    needs: [package, package-windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -85,7 +104,7 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" artifacts/redmine-time-macos/*.dmg \
+          gh release create "$GITHUB_REF_NAME" artifacts/redmine-time-macos/*.dmg artifacts/redmine-time-windows/* \
             --verify-tag \
             --title "RedmineTime ${GITHUB_REF_NAME#v}" \
             --notes-file artifacts/release-notes/notes.md \

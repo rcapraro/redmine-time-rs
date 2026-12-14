@@ -6817,6 +6817,7 @@ dependencies = [
  "anyhow",
  "core-foundation 0.10.1",
  "core-foundation-sys",
+ "embed-resource",
  "env_logger",
  "gpui-kit",
  "gpui-pre",

@@ -1,0 +1,2 @@
+// GPUI takes the window and taskbar icon from icon resource 1; Explorer shows the first icon of the exe.
+1 ICON "app-icon.ico"
