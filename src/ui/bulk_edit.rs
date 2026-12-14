@@ -340,6 +340,7 @@ impl BulkEditDialog {
             empty: "no_projects",
             disabled: self.loading_projects,
             error: false,
+            loading: self.loading_projects,
         };
         let lists_disabled = self.loading_lists || self.lists_project_id().is_none();
         let issue = ChoiceLook {
@@ -348,6 +349,7 @@ impl BulkEditDialog {
             empty: "no_issues_available",
             disabled: lists_disabled,
             error: false,
+            loading: self.loading_lists,
         };
         let activity = ChoiceLook {
             label: tr(cx, "activity_label"),
@@ -355,6 +357,7 @@ impl BulkEditDialog {
             empty: "no_activities",
             disabled: lists_disabled,
             error: false,
+            loading: self.loading_lists,
         };
         let project = choice_field(
             "bulk-project",

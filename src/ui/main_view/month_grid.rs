@@ -9,7 +9,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _};
 use jiff::civil::Date;
 
-use super::{Dialog, Leave, MainView, entry_hours_tag, entry_meta, issue_label};
+use gpui::relative;
+use gpui_kit::component::skeleton::Skeleton;
+
+use super::{
+    Dialog, Leave, MainView, REFRESHING_OPACITY, entry_hours_tag, entry_meta, issue_label,
+};
 use crate::domain::TimeEntry;
 use crate::domain::calendar::{
     IsoDay, WeekInfo, days, is_business_day, iso_day, iso_week_number, today, weeks_in_month,
@@ -57,6 +62,7 @@ impl MainView {
             .collect();
         div()
             .id("month-grid")
+            .when(self.refresh_shown, |grid| grid.opacity(REFRESHING_OPACITY))
             .flex_1()
             .min_h_0()
             .mt_2()
@@ -118,6 +124,7 @@ impl MainView {
             .filter(|entry| in_month && entry.date == date)
             .collect();
         let working = self.is_working_weekday(iso_day(date));
+        let stale = in_month && working && self.shows_stale_month();
         let pickable = self.is_pickable(date);
         let number = div()
             .flex()
@@ -137,7 +144,7 @@ impl MainView {
                 }
             })
             .child(date.day().to_string());
-        let total = (!entries.is_empty()).then(|| {
+        let total = (!entries.is_empty() && !stale).then(|| {
             div()
                 .flex()
                 .items_center()
@@ -166,10 +173,14 @@ impl MainView {
                         )),
                 )
         });
-        let chips: Vec<AnyElement> = entries
-            .into_iter()
-            .map(|entry| self.render_entry_chip(entry, palette, cx))
-            .collect();
+        let chips: Vec<AnyElement> = if stale {
+            chip_skeletons()
+        } else {
+            entries
+                .into_iter()
+                .map(|entry| self.render_entry_chip(entry, palette, cx))
+                .collect()
+        };
         let selected = pickable
             && self
                 .shown_day_selection()
@@ -490,6 +501,18 @@ impl MainView {
                 .into_any_element()])),
         )
     }
+}
+
+fn chip_skeletons() -> Vec<AnyElement> {
+    [relative(1.), relative(0.6)]
+        .map(|width| {
+            Skeleton::new()
+                .h(px(22.))
+                .w(width)
+                .rounded(RADIUS_SM)
+                .into_any_element()
+        })
+        .into()
 }
 
 fn chip_tint(palette: &Theme) -> f32 {

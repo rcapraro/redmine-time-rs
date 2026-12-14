@@ -8,6 +8,7 @@ pub mod date_picker;
 pub mod entry_form;
 pub mod help;
 pub mod kit;
+mod loading;
 pub mod main_view;
 mod search;
 pub mod theme;

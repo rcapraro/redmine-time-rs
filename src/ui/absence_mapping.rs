@@ -176,6 +176,7 @@ impl AbsenceMapping {
                     empty,
                     disabled,
                     error: false,
+                    loading,
                 }
             };
         [

@@ -147,6 +147,10 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     ("loading_issues", "Chargement des tickets..."),
     ("loading_projects", "Chargement des projets..."),
+    ("waiting_projects", "En attente des projets…"),
+    ("waiting_issues", "En attente des tickets et activités…"),
+    ("waiting_day_copy", "Copie de la journée en cours…"),
+    ("writing_entries", "Enregistrement des saisies : %d / %d"),
     ("loading", "Chargement..."),
     (
         "no_issues_for_project",
@@ -826,6 +830,10 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     ("loading_issues", "Loading issues..."),
     ("loading_projects", "Loading projects..."),
+    ("waiting_projects", "Waiting for the projects…"),
+    ("waiting_issues", "Waiting for the issues and activities…"),
+    ("waiting_day_copy", "Copying the day…"),
+    ("writing_entries", "Saving entries: %d / %d"),
     ("loading", "Loading..."),
     (
         "no_issues_for_project",

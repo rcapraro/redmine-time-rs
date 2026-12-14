@@ -1,6 +1,7 @@
 //! The main window: top bar, weekly bars, month list and entry form.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,6 +36,7 @@ use super::config_dialog::{ConfigDialog, ConfigDialogEvent};
 use super::date_picker::{DatePicked, DatePicker};
 use super::entry_form::{EntryForm, FormEvent};
 use super::help::HelpDialog;
+use super::loading::WaitIndicator;
 use super::theme::{
     COLUMN_TOP, RADIUS_LG, RADIUS_MD, RADIUS_SM, Theme, Typography, UiLanguage, baseline_lift,
     language, theme, tr, trf,
@@ -91,6 +93,14 @@ enum ToastKind {
     Warning,
     Error,
 }
+
+struct WriteProgress {
+    done: Arc<AtomicUsize>,
+    total: usize,
+}
+
+// What content stays at while it is read again, so it still reads as there but no longer settled.
+const REFRESHING_OPACITY: f32 = 0.6;
 
 struct Toast {
     id: u64,
@@ -194,6 +204,11 @@ pub struct MainView {
     copying_day: bool,
     // Writes still running: they carry the impersonated user, which must not change under them.
     writes_in_flight: usize,
+    write_progress: Option<WriteProgress>,
+    wait: WaitIndicator,
+    refresh_wait: WaitIndicator,
+    wait_shown: bool,
+    refresh_shown: bool,
     current_user: Option<User>,
     all_users: Vec<User>,
     impersonated: Option<User>,
@@ -269,6 +284,11 @@ impl MainView {
             menu_entry: None,
             copying_day: false,
             writes_in_flight: 0,
+            write_progress: None,
+            wait: WaitIndicator::default(),
+            refresh_wait: WaitIndicator::default(),
+            wait_shown: false,
+            refresh_shown: false,
             current_user: None,
             all_users: Vec::new(),
             impersonated: None,
@@ -647,7 +667,45 @@ impl MainView {
         self.writes_in_flight += 1;
         cx.spawn(async move |this, cx| {
             write(this.clone(), cx).await;
-            let _ = this.update(cx, |this, _| this.writes_in_flight -= 1);
+            let _ = this.update(cx, |this, cx| {
+                this.writes_in_flight -= 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn shows_stale_month(&self) -> bool {
+        self.loading
+            && (self.entries_month != Some(self.month)
+                || self.entries_user != self.impersonated_login())
+    }
+
+    fn update_waits(&mut self, cx: &mut Context<Self>) {
+        let reading = !self.global_loading && (self.loading || self.writes_in_flight > 0);
+        let form_waits = !self.global_loading && self.form.read(cx).is_waiting();
+        self.wait_shown = self.wait.visible(reading || form_waits, cx);
+        let refreshing = reading && !self.shows_stale_month();
+        self.refresh_shown = self.refresh_wait.visible(refreshing, cx);
+    }
+
+    // The counter moves on background threads: the toast reads it again until the writes end.
+    fn follow_write_progress(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                let going = this
+                    .update(cx, |this, cx| {
+                        cx.notify();
+                        this.write_progress.is_some()
+                    })
+                    .unwrap_or(false);
+                if !going {
+                    break;
+                }
+            }
         })
         .detach();
     }
@@ -754,7 +812,11 @@ impl MainView {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match result {
-                    Ok(()) => this.toast(ToastKind::Success, tr(cx, "time_entry_deleted"), cx),
+                    Ok(()) => {
+                        this.entries.retain(|entry| entry.id != Some(id));
+                        this.sync_form(cx);
+                        this.toast(ToastKind::Success, tr(cx, "time_entry_deleted"), cx);
+                    }
                     Err(error) => this.handle_error(&error, cx),
                 }
                 this.load_entries(this.month, cx);
@@ -814,13 +876,38 @@ impl MainView {
         let client = self.client.clone();
         let started_in = self.month;
         let previous_total = self.total_hours();
+        let done = Arc::new(AtomicUsize::new(0));
+        if items.len() > 1 {
+            self.write_progress = Some(WriteProgress {
+                done: done.clone(),
+                total: items.len(),
+            });
+            self.follow_write_progress(cx);
+        }
         self.spawn_write(cx, async move |this, cx| {
             let (entries, failure) = cx
                 .background_spawn({
                     let client = client.clone();
-                    async move { write_all(&items, |item| write(&client, item)) }
+                    let done = done.clone();
+                    async move {
+                        write_all(&items, |item| {
+                            let written = write(&client, item);
+                            done.fetch_add(1, Ordering::Relaxed);
+                            written
+                        })
+                    }
                 })
                 .await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .write_progress
+                    .as_ref()
+                    .is_some_and(|progress| Arc::ptr_eq(&progress.done, &done))
+                {
+                    this.write_progress = None;
+                    cx.notify();
+                }
+            });
             let Ok(scope) = this.read_with(cx, |this, _| this.list_scope()) else {
                 return;
             };
@@ -1423,13 +1510,6 @@ impl MainView {
             .child(self.render_view_toggle(cx))
             .when(layout == Layout::Wide, |row| {
                 row.child(self.render_today(palette, cx).ml_3())
-            })
-            .when(self.loading && !self.global_loading, |row| {
-                row.child(
-                    div()
-                        .ml_2()
-                        .child(Spinner::new().small().color(palette.text_muted)),
-                )
             });
         let compact = layout != Layout::Wide;
         let absences = Button::new("absences")
@@ -1459,11 +1539,15 @@ impl MainView {
             .items_center()
             .justify_between()
             .gap_3()
+            .relative()
             .h(px(56.))
             .px_4()
             .border_b_1()
             .border_color(palette.border)
             .bg(palette.surface)
+            .when(self.wait_shown, |header| {
+                header.child(wait_bar(palette, cx))
+            })
             .child(navigator)
             .child(
                 div()
@@ -1654,6 +1738,9 @@ impl MainView {
     }
 
     fn render_summary(&self, palette: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
+        if self.shows_stale_month() {
+            return summary_skeleton();
+        }
         let lang = language(cx);
         let progress = self.month_progress();
         let complete = progress.is_complete();
@@ -1747,6 +1834,9 @@ impl MainView {
                     .h(px(6.))
                     .accessibility_label(tr(cx, "monthly_progress")),
             )
+            .when(self.refresh_shown, |summary| {
+                summary.opacity(REFRESHING_OPACITY)
+            })
     }
 
     fn render_week_column(&self, palette: &Theme, cx: &mut Context<Self>) -> Div {
@@ -1758,6 +1848,7 @@ impl MainView {
         );
         let today = today();
         let lang = language(cx);
+        let stale = self.shows_stale_month();
         // The latest week on top.
         let cells = weeks.into_iter().rev().map(|week| {
             let current = self.month.contains(today) && week.week.contains(today);
@@ -1768,29 +1859,45 @@ impl MainView {
             } else {
                 palette.accent
             };
-            let footer = if week.is_non_worked {
+            let footer = if stale {
+                Skeleton::new()
+                    .h(px(10.))
+                    .w(px(24.))
+                    .rounded(RADIUS_SM)
+                    .into_any_element()
+            } else if week.is_non_worked {
                 icon(IconName::TreePalm).xsmall().into_any_element()
             } else {
                 div()
                     .child(format!("{} %", week.percentage as i32))
                     .into_any_element()
             };
-            let bar = div()
-                .flex_1()
-                .min_h(px(12.))
-                .w(px(14.))
-                .flex()
-                .flex_col()
-                .justify_end()
-                .rounded_full()
-                .bg(palette.track)
-                .child(
-                    div()
-                        .w_full()
-                        .h(relative(week.percentage.clamp(0., 100.) / 100.))
-                        .rounded_full()
-                        .bg(fill),
-                );
+            let bar = if stale {
+                Skeleton::new()
+                    .flex_1()
+                    .min_h(px(12.))
+                    .w(px(14.))
+                    .rounded_full()
+                    .into_any_element()
+            } else {
+                div()
+                    .flex_1()
+                    .min_h(px(12.))
+                    .w(px(14.))
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .rounded_full()
+                    .bg(palette.track)
+                    .child(
+                        div()
+                            .w_full()
+                            .h(relative(week.percentage.clamp(0., 100.) / 100.))
+                            .rounded_full()
+                            .bg(fill),
+                    )
+                    .into_any_element()
+            };
             div()
                 .id(SharedString::from(format!("week-{start}")))
                 .flex_1()
@@ -1839,6 +1946,9 @@ impl MainView {
             .border_r_1()
             .border_color(palette.border)
             .bg(palette.surface)
+            .when(self.refresh_shown, |column| {
+                column.opacity(REFRESHING_OPACITY)
+            })
             .children(cells)
     }
 
@@ -1922,7 +2032,7 @@ impl MainView {
     }
 
     fn render_list(&mut self, palette: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        if self.loading && !self.global_loading && self.deleting.is_none() {
+        if self.shows_stale_month() && !self.global_loading {
             return div()
                 .flex_1()
                 .flex()
@@ -1998,6 +2108,9 @@ impl MainView {
             .mt_2()
             .border_t_1()
             .border_color(palette.border)
+            .when(self.refresh_shown, |wrapper| {
+                wrapper.opacity(REFRESHING_OPACITY)
+            })
             .child(list)
             .child(list_top_fade(palette))
             .into_any_element()
@@ -2766,7 +2879,7 @@ impl MainView {
         )
     }
 
-    fn render_toasts(&self, palette: &Theme) -> Div {
+    fn render_toasts(&self, palette: &Theme, cx: &App) -> Div {
         div()
             .absolute()
             .bottom(TOAST_BOTTOM)
@@ -2777,6 +2890,12 @@ impl MainView {
             .flex_col()
             .items_center()
             .gap_2()
+            .children(
+                self.write_progress
+                    .as_ref()
+                    .filter(|_| self.wait_shown)
+                    .map(|progress| write_progress_toast(progress, palette, cx)),
+            )
             .children(self.toasts.iter().map(|toast| {
                 let id = ("toast", toast.id as usize);
                 let alert = match toast.kind {
@@ -3049,6 +3168,7 @@ impl Render for MainView {
         self.sync_dialog_focus(window, cx);
         let palette = theme(cx);
         let layout = Layout::of(window);
+        self.update_waits(cx);
         let body = self.render_body(layout, &palette, window, cx);
         let dialog = self.render_dialog(&palette, cx).map(|dialog| {
             div()
@@ -3079,7 +3199,7 @@ impl Render for MainView {
             .child(body)
             .children(overlays)
             .children(dialog)
-            .child(self.render_toasts(&palette))
+            .child(self.render_toasts(&palette, cx))
     }
 }
 
@@ -3087,6 +3207,88 @@ mod month_grid;
 
 #[cfg(test)]
 mod journey_tests;
+
+// Under the top bar: anything the app waits for, once past the delay that keeps quick answers from flashing it.
+fn wait_bar(palette: &Theme, cx: &App) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(px(2.))
+        .child(
+            Progress::new("wait-bar")
+                .loading(true)
+                .color(palette.accent)
+                .with_size(gpui_kit::component::Size::Size(px(2.)))
+                .rounded_none()
+                .accessibility_label(tr(cx, "loading")),
+        )
+}
+
+fn summary_skeleton() -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .gap_3()
+        .px_5()
+        .pt(COLUMN_TOP)
+        .pb_2()
+        .child(
+            div()
+                .flex()
+                .items_end()
+                .justify_between()
+                .gap_4()
+                .child(Skeleton::new().h(px(36.)).w(px(180.)).rounded(RADIUS_SM))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .gap_1p5()
+                        .child(Skeleton::new().h(px(14.)).w(px(100.)).rounded(RADIUS_SM))
+                        .child(Skeleton::new().h(px(12.)).w(px(220.)).rounded(RADIUS_SM)),
+                ),
+        )
+        .child(Skeleton::new().h(px(6.)).w_full().rounded_full())
+}
+
+fn write_progress_toast(progress: &WriteProgress, palette: &Theme, cx: &App) -> Div {
+    let done = progress.done.load(Ordering::Relaxed).min(progress.total);
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .w(px(340.))
+        .px_4()
+        .py_3()
+        .rounded(RADIUS_MD)
+        .border_1()
+        .border_color(palette.border)
+        .bg(palette.raised)
+        .shadow_lg()
+        .child(Spinner::new().small().color(palette.accent))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(div().body().child(trf(
+                    cx,
+                    "writing_entries",
+                    &[done.into(), progress.total.into()],
+                )))
+                .child(
+                    Progress::new("write-progress")
+                        .value(done as f32 * 100. / progress.total as f32)
+                        .color(palette.accent)
+                        .h(px(4.)),
+                ),
+        )
+}
 
 fn write_all<T: Sync>(
     items: &[T],

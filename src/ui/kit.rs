@@ -11,7 +11,8 @@ use gpui_kit::base::actions::SelectDown;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::{Theme as KitTheme, ThemeColor, ThemeMode, ThemeRegistry};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{Sizable as _, Theme as KitTheme, ThemeColor, ThemeMode, ThemeRegistry};
 
 use super::theme::{RADIUS_MD, RADIUS_SM, Theme, Typography as _, language, tr, trf};
 use super::widgets::{field_label, labelled_field};
@@ -348,6 +349,7 @@ pub struct ChoiceLook {
     pub empty: &'static str,
     pub disabled: bool,
     pub error: bool,
+    pub loading: bool,
 }
 
 /// What a list shows while nothing is chosen: that it is loading, or what to pick.
@@ -377,7 +379,14 @@ pub fn choice_field<T: SearchableListItem<Value = i32> + 'static>(
     let opening = field.opening.clone();
     let typing_on_closed = !look.disabled;
     labelled_field(
-        field_label(look.label, focused, look.error, palette),
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .child(field_label(look.label, focused, look.error, palette))
+            .when(look.loading, |label| {
+                label.child(Spinner::new().xsmall().color(palette.text_muted))
+            }),
         Select::new(&field.state)
             .id(id)
             .placeholder(look.placeholder)

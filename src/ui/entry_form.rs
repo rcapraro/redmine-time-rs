@@ -607,6 +607,26 @@ impl EntryForm {
         self.date_touched = touched;
     }
 
+    pub fn is_waiting(&self) -> bool {
+        self.loading || self.loading_issues || self.saving
+    }
+
+    // Says why Add or Update waits, when what blocks it is not the form's own content.
+    fn waiting_reason(&self, cx: &App) -> Option<SharedString> {
+        let key = if self.global_loading || self.saving {
+            return None;
+        } else if self.loading {
+            "waiting_projects"
+        } else if self.loading_issues {
+            "waiting_issues"
+        } else if self.copying_day {
+            "waiting_day_copy"
+        } else {
+            return None;
+        };
+        Some(tr(cx, key))
+    }
+
     fn controls_enabled(&self) -> bool {
         !self.saving && !self.global_loading
     }
@@ -709,6 +729,7 @@ impl EntryForm {
             },
             empty: "no_projects",
             disabled,
+            loading: self.loading,
             error: missing && !self.projects.is_empty() && self.draft.project.is_none(),
         };
         let issue = ChoiceLook {
@@ -720,6 +741,7 @@ impl EntryForm {
             },
             empty: "no_issues_available",
             disabled,
+            loading: self.loading_issues,
             error: missing && !self.issues.is_empty() && self.draft.issue.is_none(),
         };
         let activity = ChoiceLook {
@@ -727,6 +749,7 @@ impl EntryForm {
             placeholder: choice_placeholder(self.loading_issues, "select_activity_placeholder", cx),
             empty: "no_activities",
             disabled,
+            loading: self.loading_issues,
             error: missing && !self.activities.is_empty() && self.draft.activity.is_none(),
         };
         [
@@ -1241,6 +1264,15 @@ impl Render for EntryForm {
             .pb_5()
             .border_t_1()
             .border_color(palette.border)
+            .children(self.waiting_reason(cx).map(|reason| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .caption()
+                    .text_color(palette.text_muted)
+                    .truncate()
+                    .child(reason)
+            }))
             .children(self.render_cancel(enabled, cx))
             .child(
                 button(

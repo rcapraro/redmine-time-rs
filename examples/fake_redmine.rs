@@ -2,6 +2,7 @@
 //!
 //! `cargo run --example fake_redmine -- 8089` serves http://127.0.0.1:8089 and logs every request.
 //! Like the real server, it truncates an entry that would take a day past its daily hours (7.5 h).
+//! `FAKE_REDMINE_DELAY_MS=800` delays every answer, to see the app's loading states.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -237,6 +238,12 @@ fn serve(stream: TcpStream, state: Arc<Mutex<State>>) -> std::io::Result<()> {
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
     let body = String::from_utf8_lossy(&body);
+    if let Some(delay) = std::env::var("FAKE_REDMINE_DELAY_MS")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(delay));
+    }
     let (status, answer) = if has_key {
         route(&state, &method, &target, &body)
     } else {
