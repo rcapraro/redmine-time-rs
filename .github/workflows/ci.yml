@@ -11,8 +11,12 @@ concurrency:
 
 jobs:
   check:
-    # Only macOS is built and tested so far: the Windows and Linux builds have never been compiled.
-    runs-on: macos-latest
+    # Linux is not built yet.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       # Installs the toolchain pinned in rust-toolchain.toml, with rustfmt and clippy.
