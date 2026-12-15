@@ -25,6 +25,7 @@ struct Server {
     refuse_writes: bool,
     refused_day: Option<String>,
     month_reads_fail: bool,
+    unreachable: bool,
 }
 
 fn entries_page(server: &Server, request: &Request) -> String {
@@ -42,6 +43,9 @@ fn entries_page(server: &Server, request: &Request) -> String {
 
 fn answer(server: &Mutex<Server>, request: &Request) -> Result<Response, TransportError> {
     let mut server = server.lock().unwrap();
+    if server.unreachable {
+        return Err(TransportError::Connection("connection refused".into()));
+    }
     match (request.method, request.path()) {
         (Method::Get, "/my/account.json") => ok(r#"{"user":{"id":7,"login":"demo","firstname":"Camille","lastname":"Démo"}}"#),
         (Method::Get, "/projects.json") => ok(json!({ "projects": [
@@ -127,9 +131,19 @@ fn open_with<'a>(
     sessions: SessionStore,
     targets: &AbsenceTargets,
 ) -> (Journey, &'a mut VisualTestContext) {
+    open_on(cx, Server::default(), lucca, sessions, targets)
+}
+
+fn open_on<'a>(
+    cx: &'a mut TestAppContext,
+    server: Server,
+    lucca: LuccaClient,
+    sessions: SessionStore,
+    targets: &AbsenceTargets,
+) -> (Journey, &'a mut VisualTestContext) {
     let server = Arc::new(Mutex::new(Server {
         next_id: 500,
-        ..Server::default()
+        ..server
     }));
     let handler_state = server.clone();
     let transport = Arc::new(FakeTransport::new(move |request| {
@@ -932,6 +946,33 @@ fn a_save_after_a_failed_month_load_marks_the_month_as_loaded(cx: &mut TestAppCo
 
     journey.view.read_with(cx, |view, _| {
         assert_eq!(Some(view.month), view.entries_month);
+    });
+}
+
+#[gpui::test]
+fn what_failed_while_redmine_was_unreachable_is_read_once_it_answers(cx: &mut TestAppContext) {
+    let unreachable = Server {
+        unreachable: true,
+        ..Server::default()
+    };
+    let (journey, cx) = open_on(
+        cx,
+        unreachable,
+        LuccaClient::new(),
+        SessionStore::in_memory(),
+        &AbsenceTargets::new(),
+    );
+    journey.server.lock().unwrap().unreachable = false;
+
+    journey.view.update_in(cx, |view, window, cx| {
+        view.dialog = None;
+        view.next_month(&NextMonth, window, cx);
+    });
+    cx.run_until_parked();
+
+    journey.view.read_with(cx, |view, cx| {
+        assert_eq!(2, view.form.read(cx).projects().len());
+        assert!(view.current_user.is_some());
     });
 }
 

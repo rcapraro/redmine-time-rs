@@ -210,6 +210,7 @@ pub struct MainView {
     wait_shown: bool,
     refresh_shown: bool,
     current_user: Option<User>,
+    user_failed: bool,
     all_users: Vec<User>,
     impersonated: Option<User>,
     user_switcher: Option<(Entity<UserSwitcher>, Subscription)>,
@@ -290,6 +291,7 @@ impl MainView {
             wait_shown: false,
             refresh_shown: false,
             current_user: None,
+            user_failed: false,
             all_users: Vec::new(),
             impersonated: None,
             user_switcher: None,
@@ -341,6 +343,10 @@ impl MainView {
 
     fn load_user(&mut self, cx: &mut Context<Self>) {
         self.impersonated = None;
+        self.read_user(cx);
+    }
+
+    fn read_user(&mut self, cx: &mut Context<Self>) {
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
             let (user, users) = cx
@@ -357,12 +363,24 @@ impl MainView {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                this.user_failed = user.is_none();
                 this.current_user = user;
                 this.all_users = users;
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    // The user and the projects are read only at start: a failure there is otherwise never retried.
+    fn reload_what_failed(&mut self, cx: &mut Context<Self>) {
+        // A user may be acted as meanwhile, with the client already switched: it stays.
+        if self.user_failed {
+            self.user_failed = false;
+            self.read_user(cx);
+        }
+        self.form
+            .update(cx, |form, cx| form.reload_projects_if_failed(cx));
     }
 
     fn daily(&self) -> Hours {
@@ -444,6 +462,7 @@ impl MainView {
         self.global_loading = false;
         match result {
             Ok(entries) => {
+                self.reload_what_failed(cx);
                 self.show_entries(entries, ListScope { month, user });
                 self.sync_form(cx);
                 let first = first_incomplete_date(

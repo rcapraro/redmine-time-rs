@@ -78,6 +78,7 @@ pub struct EntryForm {
     pending_switch: Option<Switch>,
     pending_copy: Option<TimeEntry>,
     projects: Vec<Project>,
+    projects_failed: bool,
     activities: Vec<Activity>,
     activities_project_id: Option<i32>,
     issues: Vec<Issue>,
@@ -189,6 +190,7 @@ impl EntryForm {
             pending_switch: None,
             pending_copy: None,
             projects: Vec::new(),
+            projects_failed: false,
             activities: Vec::new(),
             activities_project_id: None,
             issues: Vec::new(),
@@ -229,6 +231,11 @@ impl EntryForm {
     #[cfg(test)]
     pub fn absence_issue_ids(&self) -> Vec<i32> {
         self.absence_issue_ids.clone()
+    }
+
+    #[cfg(test)]
+    pub fn projects(&self) -> &[Project] {
+        &self.projects
     }
 
     pub fn editing_id(&self) -> Option<i32> {
@@ -393,7 +400,10 @@ impl EntryForm {
             return;
         }
         if self.projects.is_empty() {
-            self.pending_copy = Some(source);
+            // Only a read in progress is waited for: a retry could land long after, over what was typed since.
+            if !self.projects_failed {
+                self.pending_copy = Some(source);
+            }
             return;
         }
         let project = self
@@ -436,9 +446,17 @@ impl EntryForm {
         self.sync_widgets(cx);
     }
 
+    pub fn reload_projects_if_failed(&mut self, cx: &mut Context<Self>) {
+        if self.projects_failed {
+            self.reload_projects(cx);
+        }
+    }
+
     fn projects_loaded(&mut self, projects: Option<Vec<Project>>, cx: &mut Context<Self>) {
         self.loading = false;
+        self.projects_failed = projects.is_none();
         let Some(projects) = projects else {
+            self.pending_copy = None;
             cx.emit(FormEvent::Error(tr(cx, "error_loading_projects")));
             self.sync_widgets(cx);
             return;
@@ -1509,6 +1527,20 @@ mod tests {
             let projects = std::mem::take(&mut form.projects);
             form.copy_from(entry(7, "copiée"), cx);
             form.open_entry(None, None, cx);
+            form.projects_loaded(Some(projects), cx);
+            assert_eq!("", form.draft.comments);
+        });
+    }
+
+    #[gpui::test]
+    fn a_copy_is_not_applied_by_a_projects_read_after_a_failed_one(cx: &mut TestAppContext) {
+        let (form, cx) = open_form(cx);
+
+        form.update(cx, |form, cx| {
+            let projects = std::mem::take(&mut form.projects);
+            form.copy_from(entry(7, "copiée avant l'échec"), cx);
+            form.projects_loaded(None, cx);
+            form.copy_from(entry(8, "copiée après l'échec"), cx);
             form.projects_loaded(Some(projects), cx);
             assert_eq!("", form.draft.comments);
         });
