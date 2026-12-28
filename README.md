@@ -33,7 +33,8 @@
   lists what it creates, replaces or deletes before writing anything.
 - **Log time for a colleague.** Administrators pick a user by name or login, accents ignored.
 - **36 themes**, light and dark, in French or English, with text contrast kept to WCAG AA.
-- **Updates.** The app checks for a new release every day and links to its download.
+- **Updates.** The app checks for a new release at launch and every 24 hours, and links to its download. Check manually
+  from Settings, next to the version number. Settings also links to the GitHub project.
 
 <table>
   <tr>

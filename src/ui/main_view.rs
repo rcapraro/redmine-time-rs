@@ -32,7 +32,7 @@ use jiff::civil::{Date, DateTime};
 use super::absences::{AbsencesContext, AbsencesDialog, AbsencesEvent};
 use super::bulk_edit::{BulkEditDialog, BulkEditEvent};
 use super::celebration::{self, Celebration};
-use super::config_dialog::{ConfigDialog, ConfigDialogEvent};
+use super::config_dialog::{ConfigDialog, ConfigDialogEvent, UpdateCheckStatus};
 use super::date_picker::{DatePicked, DatePicker};
 use super::entry_form::{EntryForm, FormEvent};
 use super::help::HelpDialog;
@@ -227,6 +227,9 @@ pub struct MainView {
     next_toast_id: u64,
     celebration: Option<(Celebration, Task<()>)>,
     update: Option<UpdateInfo>,
+    update_transport: Option<Arc<dyn Transport>>,
+    update_checking: bool,
+    update_requested_manually: bool,
     list_scroll: ScrollHandle,
     scroll_to_selected_week: bool,
     now: DateTime,
@@ -306,6 +309,9 @@ impl MainView {
             next_toast_id: 0,
             celebration: None,
             update: None,
+            update_transport: None,
+            update_checking: false,
+            update_requested_manually: false,
             list_scroll: ScrollHandle::new(),
             scroll_to_selected_week: false,
             now: jiff::Zoned::now().datetime(),
@@ -1290,16 +1296,13 @@ impl MainView {
 
     /// Looks for a newer release now, then once a day; a found update shows as a button in the top bar.
     pub fn start_update_checks(&mut self, transport: Arc<dyn Transport>, cx: &mut Context<Self>) {
+        self.update_transport = Some(transport);
         self._tasks.push(cx.spawn(async move |this, cx| {
             loop {
-                let transport = transport.clone();
-                let checked = cx
-                    .background_spawn(async move {
-                        update::check(transport.as_ref(), update::CURRENT_VERSION)
-                    })
-                    .await;
-                let shown = this.update(cx, |this, cx| this.update_checked(checked, cx));
-                if shown.is_err() {
+                if this
+                    .update(cx, |this, cx| this.check_for_updates(false, cx))
+                    .is_err()
+                {
                     break;
                 }
                 cx.background_executor().timer(UPDATE_CHECK_INTERVAL).await;
@@ -1307,11 +1310,55 @@ impl MainView {
         }));
     }
 
+    fn check_for_updates(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if manual {
+            self.update_requested_manually = true;
+            if let Some(Dialog::Config(dialog)) = &self.dialog {
+                dialog.update(cx, |dialog, cx| {
+                    dialog.set_update_check_status(UpdateCheckStatus::Checking, cx)
+                });
+            }
+        }
+        if self.update_checking {
+            return;
+        }
+        let Some(transport) = self.update_transport.clone() else {
+            self.update_checked(
+                Err(update::CheckError::Body(
+                    "update transport is not initialized".into(),
+                )),
+                cx,
+            );
+            return;
+        };
+        self.update_checking = true;
+        cx.spawn(async move |this, cx| {
+            let checked = cx
+                .background_spawn(async move {
+                    update::check(transport.as_ref(), update::CURRENT_VERSION)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| this.update_checked(checked, cx));
+        })
+        .detach();
+    }
+
     fn update_checked(
         &mut self,
         checked: Result<Option<UpdateInfo>, update::CheckError>,
         cx: &mut Context<Self>,
     ) {
+        self.update_checking = false;
+        if std::mem::take(&mut self.update_requested_manually)
+            && let Some(Dialog::Config(dialog)) = &self.dialog
+        {
+            let status = match &checked {
+                Ok(Some(update)) => UpdateCheckStatus::Available(update.version.clone()),
+                Ok(None) => UpdateCheckStatus::NoUpdate,
+                Err(_) => UpdateCheckStatus::Failed,
+            };
+            dialog.update(cx, |dialog, cx| dialog.set_update_check_status(status, cx));
+        }
         match checked {
             Ok(found) => {
                 self.update = found;
@@ -1341,6 +1388,7 @@ impl MainView {
             |this: &mut Self, _, event: &ConfigDialogEvent, cx| {
                 match event {
                     ConfigDialogEvent::Dismissed => this.dialog = None,
+                    ConfigDialogEvent::CheckForUpdates => this.check_for_updates(true, cx),
                     ConfigDialogEvent::Saved {
                         config,
                         redmine_changed,

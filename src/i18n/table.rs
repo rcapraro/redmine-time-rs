@@ -215,6 +215,14 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("calendar_tooltip_selected", "Date sélectionnée"),
     ("update", "Mise à jour"),
     ("update_available_title", "Mise à jour disponible"),
+    ("check_for_updates", "Vérifier les mises à jour"),
+    ("checking_for_updates", "Vérification des mises à jour…"),
+    (
+        "update_found_in_settings",
+        "Version %s disponible. Fermez les paramètres pour afficher les détails dans le bandeau.",
+    ),
+    ("no_update_found", "Aucune nouvelle version trouvée."),
+    ("open_project_github", "Ouvrir le projet sur GitHub"),
     ("update_version_format", "Version %s"),
     ("update_release_notes", "Notes de version"),
     (
@@ -477,7 +485,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("help_update_title", "Mises à jour"),
     (
         "help_update_badge",
-        "L'application cherche une nouvelle version au démarrage puis chaque jour. Quand il y en a une, une flèche marquée d'un point apparaît dans le bandeau.",
+        "L'application cherche une nouvelle version au démarrage puis toutes les 24 heures. Vous pouvez aussi lancer une vérification dans les paramètres, à côté du numéro de version. Quand une mise à jour est disponible, une flèche marquée d'un point apparaît dans le bandeau.",
     ),
     (
         "help_update_dialog",
@@ -889,6 +897,14 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("calendar_tooltip_selected", "Selected date"),
     ("update", "Update"),
     ("update_available_title", "Update Available"),
+    ("check_for_updates", "Check for updates"),
+    ("checking_for_updates", "Checking for updates…"),
+    (
+        "update_found_in_settings",
+        "Version %s is available. Close settings to view its details in the top bar.",
+    ),
+    ("no_update_found", "No newer version found."),
+    ("open_project_github", "Open the project on GitHub"),
     ("update_version_format", "Version %s"),
     ("update_release_notes", "Release Notes"),
     ("update_open_release_page", "Open download page"),
@@ -1133,7 +1149,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("help_update_title", "Updates"),
     (
         "help_update_badge",
-        "The app looks for a new version at launch, then every day. When there is one, an arrow with a dot shows in the top bar.",
+        "The app looks for a new version at launch, then every 24 hours. You can also check in settings, next to the version number. When an update is available, an arrow with a dot shows in the top bar.",
     ),
     (
         "help_update_dialog",

@@ -1226,3 +1226,55 @@ fn a_found_update_stays_offered_when_a_later_check_fails(cx: &mut TestAppContext
     });
     assert!(warned);
 }
+
+#[gpui::test]
+fn manual_update_checks_report_results_in_settings(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let transport: Arc<dyn Transport> = Arc::new(FakeTransport::new(move |_| {
+        match count.fetch_add(1, Ordering::SeqCst) {
+            0 => ok(
+                r#"{"tag_name":"v99.0.0","html_url":"https://example.test/release","assets":[]}"#,
+            ),
+            1 => status(403, "rate limited"),
+            _ => status(404, "no releases"),
+        }
+    }));
+    journey.view.update_in(cx, |view, window, cx| {
+        view.start_update_checks(transport, cx);
+        view.open_settings(window, cx);
+    });
+    let dialog = journey.view.read_with(cx, |view, _| match &view.dialog {
+        Some(Dialog::Config(dialog)) => dialog.clone(),
+        _ => panic!("settings are not open"),
+    });
+    let check = |cx: &mut VisualTestContext| {
+        dialog.update(cx, |_, cx| cx.emit(ConfigDialogEvent::CheckForUpdates));
+    };
+    let status = |cx: &mut VisualTestContext| {
+        dialog.read_with(cx, |dialog, _| dialog.update_check_status().clone())
+    };
+
+    check(cx);
+    assert_eq!(UpdateCheckStatus::Checking, status(cx));
+    cx.run_until_parked();
+    assert_eq!(UpdateCheckStatus::Available("99.0.0".into()), status(cx));
+    assert_eq!(1, calls.load(Ordering::SeqCst));
+
+    check(cx);
+    cx.run_until_parked();
+    assert_eq!(UpdateCheckStatus::Failed, status(cx));
+    assert_eq!(
+        Some("99.0.0".to_owned()),
+        journey.view.read_with(cx, |view, _| view
+            .update
+            .as_ref()
+            .map(|u| u.version.clone()))
+    );
+
+    check(cx);
+    cx.run_until_parked();
+    assert_eq!(UpdateCheckStatus::NoUpdate, status(cx));
+    assert_eq!(3, calls.load(Ordering::SeqCst));
+}

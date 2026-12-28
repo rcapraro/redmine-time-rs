@@ -8,12 +8,12 @@ use gpui::{
 };
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::separator::Separator;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 
 use super::kit::{bundled_themes, text_input, theme_is_dark};
 
@@ -44,10 +44,20 @@ const WEEKDAYS: [(IsoDay, &str); 5] = [
 
 pub enum ConfigDialogEvent {
     Dismissed,
+    CheckForUpdates,
     Saved {
         config: Config,
         redmine_changed: bool,
     },
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum UpdateCheckStatus {
+    Idle,
+    Checking,
+    Available(String),
+    NoUpdate,
     Failed,
 }
 
@@ -61,6 +71,7 @@ pub struct ConfigDialog {
     theme_choice: Entity<SelectState<SearchableVec<ThemeItem>>>,
     show_api_key_help: bool,
     show_error: bool,
+    update_check_status: UpdateCheckStatus,
     _theme_chosen: Subscription,
 }
 
@@ -170,8 +181,18 @@ impl ConfigDialog {
             theme_choice,
             show_api_key_help: false,
             show_error: false,
+            update_check_status: UpdateCheckStatus::Idle,
             _theme_chosen: theme_chosen,
         }
+    }
+
+    pub(super) fn set_update_check_status(
+        &mut self,
+        status: UpdateCheckStatus,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_check_status = status;
+        cx.notify();
     }
 
     fn choose_theme(&mut self, pick: &ThemePick, cx: &mut Context<Self>) {
@@ -457,37 +478,96 @@ impl Render for ConfigDialog {
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .flex_col()
+                    .gap_1()
                     .child(
                         div()
-                            .caption()
-                            .text_color(palette.text_muted)
-                            .child(format!(
-                                "{}: {}",
-                                tr(cx, "version"),
-                                env!("CARGO_PKG_VERSION")
-                            )),
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(div().caption().text_color(palette.text_muted).child(
+                                        format!(
+                                            "{}: {}",
+                                            tr(cx, "version"),
+                                            env!("CARGO_PKG_VERSION")
+                                        ),
+                                    ))
+                                    .child(
+                                        Button::new("check-updates")
+                                            .icon(Icon::new(IconName::RefreshCw))
+                                            .ghost()
+                                            .small()
+                                            .tooltip(tr(cx, "check_for_updates"))
+                                            .accessibility_label(tr(cx, "check_for_updates"))
+                                            .disabled(
+                                                self.update_check_status
+                                                    == UpdateCheckStatus::Checking,
+                                            )
+                                            .on_click(cx.listener(|_, _, _, cx| {
+                                                cx.emit(ConfigDialogEvent::CheckForUpdates)
+                                            })),
+                                    ),
+                            )
+                            .child(dialog_actions([
+                                button(
+                                    "config-cancel",
+                                    tr(cx, "cancel_action"),
+                                    ButtonKind::Outlined,
+                                    true,
+                                    cx.listener(|_, _, _, cx| {
+                                        cx.emit(ConfigDialogEvent::Dismissed)
+                                    }),
+                                )
+                                .into_any_element(),
+                                button(
+                                    "config-save",
+                                    tr(cx, "save"),
+                                    ButtonKind::Filled,
+                                    true,
+                                    cx.listener(|this, _, _, cx| this.save(cx)),
+                                )
+                                .into_any_element(),
+                            ])),
                     )
-                    .child(dialog_actions([
-                        button(
-                            "config-cancel",
-                            tr(cx, "cancel_action"),
-                            ButtonKind::Outlined,
-                            true,
-                            cx.listener(|_, _, _, cx| cx.emit(ConfigDialogEvent::Dismissed)),
-                        )
-                        .into_any_element(),
-                        button(
-                            "config-save",
-                            tr(cx, "save"),
-                            ButtonKind::Filled,
-                            true,
-                            cx.listener(|this, _, _, cx| this.save(cx)),
-                        )
-                        .into_any_element(),
-                    ])),
+                    .children(match &self.update_check_status {
+                        UpdateCheckStatus::Idle => None,
+                        status => {
+                            let text = match status {
+                                UpdateCheckStatus::Checking => tr(cx, "checking_for_updates"),
+                                UpdateCheckStatus::Available(version) => {
+                                    trf(cx, "update_found_in_settings", &[version.clone().into()])
+                                }
+                                UpdateCheckStatus::NoUpdate => tr(cx, "no_update_found"),
+                                UpdateCheckStatus::Failed => tr(cx, "update_check_failed"),
+                                UpdateCheckStatus::Idle => unreachable!(),
+                            };
+                            let color = if matches!(status, UpdateCheckStatus::Failed) {
+                                palette.danger
+                            } else {
+                                palette.text_muted
+                            };
+                            Some(div().caption().text_color(color).child(text))
+                        }
+                    })
+                    .child(
+                        div().flex().justify_center().child(
+                            Button::new("project-github")
+                                .icon(Icon::new(IconName::Github))
+                                .ghost()
+                                .small()
+                                .tooltip(tr(cx, "open_project_github"))
+                                .accessibility_label(tr(cx, "open_project_github"))
+                                .on_click(|_, _, cx| {
+                                    cx.open_url("https://github.com/rcapraro/redmine-time-rs")
+                                }),
+                        ),
+                    ),
             )
     }
 }
@@ -502,6 +582,12 @@ mod tests {
 
     use super::*;
     use crate::config::prefs::MemoryStore;
+
+    impl ConfigDialog {
+        pub(in crate::ui) fn update_check_status(&self) -> &UpdateCheckStatus {
+            &self.update_check_status
+        }
+    }
 
     fn config(theme: Option<&str>, dark_theme: bool) -> Config {
         Config {
