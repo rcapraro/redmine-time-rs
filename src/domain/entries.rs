@@ -51,6 +51,7 @@ pub fn first_incomplete_date(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DuplicateTarget {
     SameDay,
+    On(Date),
     NextDay,
     Range { from: Date, to: Date },
 }
@@ -63,6 +64,7 @@ pub fn duplicate_dates(
 ) -> Vec<Date> {
     match target {
         DuplicateTarget::SameDay => vec![entry.date],
+        DuplicateTarget::On(date) => vec![*date],
         DuplicateTarget::NextDay => vec![next_business_day(entry.date, non_working_iso_days)],
         DuplicateTarget::Range { from, to } => days(*from, *to)
             .filter(|&day| is_business_day(day, non_working_iso_days))
@@ -353,6 +355,16 @@ mod tests {
             to: date(2026, 11, 8),
         };
         assert!(duplicate_dates(&friday, &weekend, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_duplicate_to_a_specific_day_keeps_that_date_even_on_a_non_working_day() {
+        let source = entry(1, date(2026, 11, 6), 7.5);
+        let saturday = date(2026, 12, 5);
+        assert_eq!(
+            vec![saturday],
+            duplicate_dates(&source, &DuplicateTarget::On(saturday), &[6])
+        );
     }
 
     fn groups(days_with_count: &[(Date, usize)]) -> Vec<DayGroup> {

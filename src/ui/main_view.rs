@@ -2376,6 +2376,11 @@ impl MainView {
                     )),
                 )
                 .item(
+                    PopupMenuItem::new(tr(cx, "duplicate_today")).on_click(act(|this, entry, cx| {
+                        this.duplicate_entry(entry, DuplicateTarget::On(today()), cx)
+                    })),
+                )
+                .item(
                     PopupMenuItem::new(tr(cx, "duplicate_next_day")).on_click(act(
                         |this, entry, cx| this.duplicate_entry(entry, DuplicateTarget::NextDay, cx),
                     )),

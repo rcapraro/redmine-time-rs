@@ -23,7 +23,7 @@
 - **The whole month at a glance.** Hours logged against hours expected, a progress bar per week, and a status per day:
   complete, missing hours, or over the daily hours.
 - **Fast entry.** Project, issue and activity are searchable from the keyboard; hours are checked against the daily
-  hours; the form shows what is already logged on the chosen day. Copy an entry, repeat the last working day, or
+  hours; the form shows what is already logged on the chosen day. Copy an entry to today, repeat the last working day, or
   duplicate an entry over a range of working days.
 - **Month view.** A calendar of the month with a chip per entry, coloured by project. Pick working days by click,
   drag or Shift-click to log one entry on each of them, limited to the hours each day has left.

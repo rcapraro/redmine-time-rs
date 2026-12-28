@@ -122,6 +122,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("delete_time_entry", "Supprimer la saisie de temps"),
     ("duplicate_time_entry", "Dupliquer la saisie de temps"),
     ("duplicate_same_day", "Pour ce jour"),
+    ("duplicate_today", "Pour aujourd'hui"),
     ("duplicate_next_day", "Pour le lendemain"),
     ("duplicate_range", "Pour une plage…"),
     ("duplicate_to_form", "Dans le formulaire"),
@@ -379,7 +380,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     (
         "help_list_duplicate",
-        "Les boutons Dupliquer et Supprimer apparaissent au survol d'une saisie, et restent affichés sur celle ouverte dans le formulaire. Dupliquer copie la saisie « Pour ce jour », « Pour le lendemain » ou « Pour une plage… » de jours ouvrés. « Dans le formulaire » la recopie dans le formulaire, pour l'ajuster et choisir le jour avant de l'enregistrer.",
+        "Les boutons Dupliquer et Supprimer apparaissent au survol d'une saisie, et restent affichés sur celle ouverte dans le formulaire. Dupliquer copie la saisie « Pour ce jour », « Pour aujourd'hui », « Pour le lendemain » ou « Pour une plage… » de jours ouvrés. « Dans le formulaire » la recopie dans le formulaire, pour l'ajuster et choisir le jour avant de l'enregistrer.",
     ),
     (
         "help_list_delete",
@@ -805,6 +806,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("delete_time_entry", "Delete time entry"),
     ("duplicate_time_entry", "Duplicate time entry"),
     ("duplicate_same_day", "Same day"),
+    ("duplicate_today", "Today"),
     ("duplicate_next_day", "Next day"),
     ("duplicate_range", "Date range…"),
     ("duplicate_to_form", "Into the form"),
@@ -1035,7 +1037,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     (
         "help_list_duplicate",
-        "The Duplicate and Delete buttons show when the pointer is over an entry, and stay shown on the one open in the form. Duplicate copies the entry to the “Same day”, the “Next day” or a “Date range…” of working days. “Into the form” copies it into the form, to adjust it and pick the day before saving.",
+        "The Duplicate and Delete buttons show when the pointer is over an entry, and stay shown on the one open in the form. Duplicate copies the entry to the “Same day”, “Today”, the “Next day” or a “Date range…” of working days. “Into the form” copies it into the form, to adjust it and pick the day before saving.",
     ),
     (
         "help_list_delete",
